@@ -1,0 +1,40 @@
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: al2023-x86
+spec:
+  amiFamily: AL2023
+  # pin to a specific AMI alias; bump this when upgrading the K8s version
+  amiSelectorTerms:
+    - alias: al2023@latest
+
+  role: KarpenterNodeRole   # IAM role Karpenter uses to launch instances (out of scope for this repo)
+
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "prod-eks"    # tag your subnets accordingly
+
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "prod-eks"
+
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 100Gi
+        volumeType: gp3
+        iops: 3000
+        throughput: 125
+        encrypted: true
+        deleteOnTermination: true
+
+  # spread across 3 AZs — critical for stateful pools
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 2
+    httpTokens: required     # IMDSv2 only; blocks IMDSv1 which is a common escalation vector
+
+  tags:
+    managed-by: karpenter
+    node-class: al2023-x86

@@ -1,0 +1,55 @@
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: arm64-graviton
+spec:
+  weight: 15
+  template:
+    metadata:
+      labels:
+        workload: arm64
+        arch: arm64
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: al2023-graviton
+
+      # Taint so ONLY workloads that explicitly tolerate arm64 land here.
+      # x86-only images will CrashLoop hard if you skip this.
+      taints:
+        - key: arch
+          value: arm64
+          effect: NoSchedule
+
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["arm64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.k8s.aws/instance-family
+          operator: In
+          values: ["m7g", "c7g", "r7g"]
+        - key: karpenter.k8s.aws/instance-size
+          operator: In
+          values: ["large", "xlarge", "2xlarge", "4xlarge"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand", "spot"]
+        - key: topology.kubernetes.io/zone
+          operator: In
+          values: ["ap-south-1a", "ap-south-1b", "ap-south-1c"]
+
+      expireAfter: 720h
+
+  limits:
+    cpu: "500"
+    memory: 2000Gi
+
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 30s
+    budgets:
+      - nodes: "20%"

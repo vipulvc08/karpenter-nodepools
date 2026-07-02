@@ -1,0 +1,57 @@
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: spot-workloads
+spec:
+  weight: 20   # preferred over general-purpose when a workload tolerates spot
+  template:
+    metadata:
+      labels:
+        workload: spot
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: al2023-x86
+
+      # Only spot-tolerant workloads land here — every non-critical workload
+      # should add this toleration; DBs / stateful should NOT.
+      taints:
+        - key: workload
+          value: spot
+          effect: NoSchedule
+
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.k8s.aws/instance-family
+          operator: In
+          # deliberately wide — more instance-family options = better spot availability
+          values: ["m5", "m5a", "m5n", "m6i", "m6a", "c5", "c5a", "c6i", "c7i"]
+        - key: karpenter.k8s.aws/instance-size
+          operator: In
+          values: ["large", "xlarge", "2xlarge", "4xlarge"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot"]
+        - key: topology.kubernetes.io/zone
+          operator: In
+          values: ["ap-south-1a", "ap-south-1b", "ap-south-1c"]
+
+      expireAfter: 168h   # 7 days — spot nodes churn a lot already, no need for shorter
+
+  limits:
+    cpu: "500"
+    memory: 2000Gi
+
+  disruption:
+    # WhenEmpty (not WhenEmptyOrUnderutilized) — spot pools already churn from
+    # reclaims; consolidating on utilisation on top of that causes flapping.
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 1m
+    budgets:
+      - nodes: "30%"

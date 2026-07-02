@@ -1,0 +1,56 @@
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: memory-intensive
+spec:
+  weight: 30   # highest priority — DBs should always land here
+  template:
+    metadata:
+      labels:
+        workload: db
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: al2023-x86
+
+      # Taint so *only* database workloads land here.
+      taints:
+        - key: workload
+          value: db
+          effect: NoSchedule
+
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.k8s.aws/instance-family
+          operator: In
+          values: ["r6i", "r7i", "x2iedn"]
+        - key: karpenter.k8s.aws/instance-size
+          operator: In
+          values: ["2xlarge", "4xlarge", "8xlarge"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]         # deliberately NO spot for DBs
+        - key: topology.kubernetes.io/zone
+          operator: In
+          values: ["ap-south-1a", "ap-south-1b", "ap-south-1c"]
+
+      # DBs don't want their nodes rotated frequently — quorum recovery is expensive
+      expireAfter: Never
+
+  limits:
+    cpu: "500"
+    memory: 4000Gi
+
+  disruption:
+    # Manual only — never let Karpenter consolidate DB nodes automatically.
+    # If we want to shrink, we cordon + drain by hand during a maintenance window.
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 1h
+    budgets:
+      - nodes: "10%"      # never move more than 10% of DB nodes at once
